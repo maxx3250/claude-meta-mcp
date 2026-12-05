@@ -33,6 +33,16 @@ export const ADSET_FIELDS =
   "targeting,destination_type,start_time,end_time,created_time,updated_time,learning_stage_info,pacing_type," +
   "is_dynamic_creative,frequency_control_specs,dsa_beneficiary,dsa_payor";
 
+export const CREATIVE_FIELDS =
+  "id,name,status,object_type,title,body,object_story_id,effective_object_story_id,effective_instagram_media_id," +
+  "object_story_spec,asset_feed_spec,url_tags,call_to_action_type,thumbnail_url,image_hash,image_url,video_id," +
+  "instagram_user_id,product_set_id,degrees_of_freedom_spec";
+
+export const AD_FIELDS =
+  "id,name,status,effective_status,configured_status,adset_id,campaign_id," +
+  "creative{id,name,object_type,object_story_id,effective_object_story_id,object_story_spec,asset_feed_spec,url_tags}," +
+  "tracking_specs,issues_info,ad_review_feedback,preview_shareable_link,created_time,updated_time";
+
 export function registerAudienceTools(server: McpServer, meta: MetaClient): void {
   server.registerTool(
     "get_adset",
@@ -48,6 +58,41 @@ export function registerAudienceTools(server: McpServer, meta: MetaClient): void
     },
     async ({ adset_id }) => {
       const data = await meta.get(`/${adset_id}`, { fields: ADSET_FIELDS });
+      return asJson(data);
+    }
+  );
+
+  server.registerTool(
+    "get_ad",
+    {
+      description:
+        "Fetch one ad in full: status, ad set, campaign, its creative (incl. carousel cards / video / existing post), " +
+        "tracking, review feedback and a shareable preview link. Read-only.",
+      inputSchema: {
+        ad_id: z.string().describe("Ad ID"),
+      },
+      annotations: READ_ONLY,
+    },
+    async ({ ad_id }) => {
+      const data = await meta.get(`/${ad_id}`, { fields: AD_FIELDS });
+      return asJson(data);
+    }
+  );
+
+  server.registerTool(
+    "get_ad_creative",
+    {
+      description:
+        "Fetch one ad creative in full: object_story_spec with link_data.child_attachments (the carousel cards), " +
+        "video_data, existing-post reference, asset_feed_spec, url_tags, call to action, Instagram account. Use it to " +
+        "inspect an existing carousel before rebuilding or changing it. Read-only.",
+      inputSchema: {
+        creative_id: z.string().describe("Creative ID (from list_creatives, list_ads or get_ad)"),
+      },
+      annotations: READ_ONLY,
+    },
+    async ({ creative_id }) => {
+      const data = await meta.get(`/${creative_id}`, { fields: CREATIVE_FIELDS });
       return asJson(data);
     }
   );

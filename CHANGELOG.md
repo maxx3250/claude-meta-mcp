@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] — 2026-12-05
+
+A model can now run a campaign end to end: build carousels, duplicate what works, create the audiences it needs — and it is told so.
+
+### Added — creatives
+- `create_ad_creative` builds four kinds: **carousel** (`carousel_items`, 2–10 cards, each with `image_hash` or `picture` URL, `name`, `description`, `link`, optional `call_to_action`; `multi_share_optimized` / `multi_share_end_card` default to off so the given order is kept), single image, video (`thumbnail_url` or `image_hash` as thumbnail), and **existing post** (`object_story_id`). New: `url_tags`.
+- `get_ad_creative` and `get_ad` read tools (carousel cards, video, existing-post reference, review feedback, preview link).
+
+### Added — duplication
+- `duplicate_campaign`, `duplicate_adset`, `duplicate_ad` on Meta's `/copies` edges. Copies are always `PAUSED`; the source is not modified; Meta copies the creative along with each ad (new creative id, identical content), so carousels come along unchanged.
+- Up to 3 children are copied with Meta's native `deep_copy` in one call; larger structures are copied step by step (container, then each child). When Meta's rate limit interrupts, the tool stops and returns `complete: false` with `not_copied_*` lists and the next step, instead of failing.
+
+### Added — audiences
+- `create_website_audience` (all visitors, event or URL filter, optional exclusion group), `create_engagement_audience` (Page or Instagram), `create_lookalike_audience` (countries, ratio, bands via `starting_ratio`), `update_custom_audience`, `delete_custom_audience`.
+- `delete_custom_audience` reads the account's ACTIVE ad sets first and refuses when one of them includes or excludes the audience, unless `confirm_in_use: true`.
+- Rule payloads mirror what Meta stores for audiences created in Ads Manager (verified against a live account). Customer-list audiences are deliberately not supported (personal data would pass through the chat).
+
+### Added — guidance for the model
+- MCP `instructions` at initialize (`src/instructions.ts`): what the connector can do, the standard workflows, and what Meta's API does not allow — above all that unpublished Ads Manager drafts are invisible.
+
+### Changed
+- Rate limits: the `x-business-use-case-usage` header is parsed; rate-limit errors now say how long Meta wants the caller to wait and that nothing is broken. The per-object edit limit (613) is still retried; account-level limits get one short retry and none when Meta announces a wait of a minute or more.
+- `create_ad_creative`: `page_id` and `message` are optional in the schema (validated per kind); `call_to_action` accepts any Meta CTA type.
+
+### Fixed
+- `create_ad_creative` sent the deprecated `instagram_actor_id`; it now sends `instagram_user_id`, the field current creatives carry.
+
+### Tool count
+- v0.6.0: 57 tools
+- **v0.7.0: 67 tools** (+3 duplicate, +5 audience writes, +2 reads)
+
 ## [0.6.0] — 2026-10-04
 
 Files finally get into the connector: from a ChatGPT attachment, from a built-in upload page, or from a URL — and out again as stable public asset URLs.

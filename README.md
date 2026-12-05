@@ -6,12 +6,12 @@
 [![CI](https://github.com/maxx3250/claude-meta-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/maxx3250/claude-meta-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-Streamable_HTTP-blue.svg)](https://modelcontextprotocol.io/)
-[![Status](https://img.shields.io/badge/status-v0.6_alpha-orange.svg)](./CHANGELOG.md)
+[![Status](https://img.shields.io/badge/status-v0.7_alpha-orange.svg)](./CHANGELOG.md)
 
-> **Status — v0.6.0 (single-tenant alpha).**
+> **Status — v0.7.0 (single-tenant alpha).**
 > One Meta System User token, one shared Bearer secret, no database. Perfect for personal use or a single agency account. Multi-tenant + OAuth 2.1 + DCR are on the roadmap (see [Roadmap](#roadmap)).
 >
-> **v0.6 closes the file gap**: images and videos reach the connector from a ChatGPT attachment (Apps SDK `openai/fileParams`), from a built-in upload page, or from any public URL — and get a stable, unguessable URL that Instagram publishing can use. **v0.5 made ad sets fully steerable from a conversation**: complete targeting spec on create *and* update (custom audiences, exclusions, placements, Advantage+ audience), `promoted_object` for conversion ad sets, audience / pixel lookups, a delivery estimate, and a safety layer — activation only through explicit `set_*_status` tools, budget raises need confirmation, optional hard caps. Every tool carries MCP annotations (`readOnlyHint` / `destructiveHint`) so clients can auto-approve reads. **57 tools** across four surfaces — Ads, Pages, Instagram, Catalogs.
+> **v0.7 lets a model run a campaign end to end**: carousel creatives, duplicating campaigns / ad sets / ads (carousels included), creating website, engagement and lookalike audiences, plus server instructions that tell the model what it can and cannot do (unpublished Ads Manager drafts are invisible to Meta's API). **v0.6 closed the file gap**: images and videos reach the connector from a ChatGPT attachment (Apps SDK `openai/fileParams`), from a built-in upload page, or from any public URL — and get a stable, unguessable URL that Instagram publishing can use. **v0.5 made ad sets fully steerable from a conversation**: complete targeting spec on create *and* update (custom audiences, exclusions, placements, Advantage+ audience), `promoted_object` for conversion ad sets, audience / pixel lookups, a delivery estimate, and a safety layer — activation only through explicit `set_*_status` tools, budget raises need confirmation, optional hard caps. Every tool carries MCP annotations (`readOnlyHint` / `destructiveHint`) so clients can auto-approve reads. **67 tools** across four surfaces — Ads, Pages, Instagram, Catalogs.
 
 ---
 
@@ -69,7 +69,7 @@ The server listens on `PORT` (default `3210`) and exposes:
 
 ## Available tools
 
-57 tools in v0.6 across four surfaces — Ads (read + write), Facebook Pages (read + write), Instagram Business (read + write), Product Catalogs (read).
+67 tools in v0.7 across four surfaces — Ads (read + write), Facebook Pages (read + write), Instagram Business (read + write), Product Catalogs (read).
 
 > **Safety (v0.5):**
 > - Campaigns, ad sets and ads are **always created `PAUSED`** — there is no way to create something live.
@@ -97,6 +97,8 @@ The server listens on `PORT` (default `3210`) and exposes:
 | `list_pixels` | Pixels / datasets of an ad account (id for `promoted_object.pixel_id`) |
 | `get_pixel_events` | Events the pixel actually received in the last N days, with counts |
 | `list_assets` | Files the user uploaded on the connector's `/upload` page or attached in ChatGPT, newest first, with public URLs |
+| `get_ad` | One ad in full: status, ad set, campaign, creative (carousel cards / video / existing post), review feedback, preview link |
+| `get_ad_creative` | One creative in full: `object_story_spec` incl. `child_attachments` (carousel cards), `asset_feed_spec`, `url_tags` |
 
 ### Meta Ads — write & assets
 
@@ -107,7 +109,7 @@ The server listens on `PORT` (default `3210`) and exposes:
 | `upload_ad_video` | Upload a video to the ad account (same sources as images); returns the video id |
 | `get_video_processing_status` | Poll Meta's async transcoding status for an uploaded video |
 | `list_ad_videos` | List videos uploaded to an ad account |
-| `create_ad_creative` | Create an ad creative from a Page post or `object_story_spec` (link_data / video_data) |
+| `create_ad_creative` | Create a creative: **carousel** (`carousel_items`, 2–10 cards with own image, headline, description, link), single image, video, or an existing Page post (`object_story_id`); optional `url_tags`, Instagram account |
 | `delete_ad_creative` | Delete an ad creative |
 | `create_campaign` ⚠️ | Create a campaign (always `PAUSED`; objective, special_ad_categories, optional campaign budget, `is_adset_budget_sharing_enabled`) |
 | `update_campaign` ⚠️ | Update name / budget / bid strategy (budget raise needs `confirm_budget_increase`) |
@@ -121,7 +123,31 @@ The server listens on `PORT` (default `3210`) and exposes:
 | `set_campaign_status` ⚠️ | The **only** way to activate a campaign (`ACTIVE` / `PAUSED` / `ARCHIVED`) |
 | `set_adset_status` ⚠️ | The **only** way to activate an ad set |
 | `set_ad_status` ⚠️ | The **only** way to activate an ad |
+| `duplicate_campaign` ⚠️ | Copy a campaign with its ad sets and ads — always `PAUSED`, original untouched |
+| `duplicate_adset` ⚠️ | Copy an ad set with all its ads and creatives (carousels included), optionally into another campaign; then adjust the copy with `update_adset` |
+| `duplicate_ad` ⚠️ | Copy one ad, optionally into another ad set |
+| `create_website_audience` ⚠️ | Pixel-based Custom Audience: all visitors, an event (Purchase, AddToCart, …) or URL filter over N days, optionally minus another group ("visitors without purchase") |
+| `create_engagement_audience` ⚠️ | People who interacted with the Facebook Page or Instagram account in the last N days |
+| `create_lookalike_audience` ⚠️ | Lookalike of an existing audience for given countries and size (also bands, e.g. 1%–3%) |
+| `update_custom_audience` ⚠️ | Rename / re-describe an audience, or replace its rule |
+| `delete_custom_audience` ⚠️ | **Destructive** — delete an audience; refused while an active ad set uses it unless explicitly confirmed |
 | `preview_ad` | Render a preview HTML iframe for any placement (DESKTOP_FEED_STANDARD, INSTAGRAM_STANDARD, …) |
+
+### What a model can and cannot do through this connector
+
+The server sends this as MCP `instructions` at initialize, so the model knows it without being told:
+
+| Task | Possible? |
+|---|---|
+| Build a campaign from scratch (campaign → ad set → creative → ad), always paused | ✓ |
+| Carousel ads | ✓ `upload_ad_image` per card → `create_ad_creative` with `carousel_items` → `create_ad` |
+| Duplicate an ad set including its carousel ads, then change the copy's targeting | ✓ `duplicate_adset` → `update_adset` |
+| Create audiences (website, engagement, lookalike) and use them as inclusion or exclusion | ✓ |
+| Customer-list audiences (e-mail / phone uploads) | ✗ on purpose — the list would travel through the chat as plain text. Upload it in Ads Manager, then use the audience by id |
+| Read or edit **unpublished Ads Manager drafts** | ✗ Meta's Marketing API does not expose drafts. Publish the draft switched off (nothing is spent), or build the structure through the connector |
+| Change pixel / conversion event / optimization goal of an existing ad set | ✗ locked by Meta after creation — duplicate or recreate |
+
+**Rate limits.** A self-hosted app runs on Meta's *development access tier*: roughly 20 writes per 5 minutes per ad account, plus one edit per object per 30 seconds. The connector waits out the short limit itself, never retries into a longer block, and tells the model how long Meta wants it to wait. Large duplications are done step by step and report exactly what is still missing when the limit interrupts them. The limit only lifts with Meta's *Advanced Access* for `ads_management` (app review + business verification).
 
 ### Getting images and videos into the connector
 
@@ -215,7 +241,7 @@ See [`.env.example`](./.env.example).
 
 ---
 
-## Architecture (v0.6)
+## Architecture (v0.7)
 
 ```
 ┌─────────────────────┐     POST /mcp        ┌──────────────────────────┐
@@ -231,7 +257,7 @@ See [`.env.example`](./.env.example).
                                              https://graph.facebook.com
 ```
 
-No database. No state between requests. One Meta System User token, one Bearer token, 57 tools. Optional asset store on disk when `UPLOAD_DIR` is set.
+No database. No state between requests. One Meta System User token, one Bearer token, 67 tools. Optional asset store on disk when `UPLOAD_DIR` is set.
 
 For sequence diagrams and the planned v1.0 multi-tenant architecture, see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md).
 
@@ -241,6 +267,12 @@ For sequence diagrams and the planned v1.0 multi-tenant architecture, see [`docs
 
 **v0.2 — Pages support** ✓ shipped
 - [x] `list_pages`, `list_page_posts`, `get_page_insights`, `create_page_post`, `delete_page_post`
+
+**v0.7 — Carousels, duplication, audiences** ✓ shipped
+- [x] Carousel + existing-post creatives, `get_ad`, `get_ad_creative`
+- [x] `duplicate_campaign` / `duplicate_adset` / `duplicate_ad`
+- [x] Website, engagement and lookalike audience creation; guarded delete
+- [x] MCP server instructions; rate-limit aware errors
 
 **v0.6 — Files in** ✓ shipped
 - [x] ChatGPT attachments via `openai/fileParams` on upload tools + Instagram posting
@@ -297,13 +329,23 @@ For sequence diagrams and the planned v1.0 multi-tenant architecture, see [`docs
 
 ```
 src/
-├── index.ts             Express + MCP bootstrap, Bearer middleware
-├── config.ts            Env validation
-├── meta-client.ts       Graph API axios wrapper + pagination + multipart helpers
-├── tools.ts             Read tools (Ads + Pages)
-├── tools-write.ts       Ads write tools (campaigns/ad sets/ads/creatives + asset uploads)
-├── tools-instagram.ts   Instagram Business tools (publish + comments + insights)
-└── tools-catalogs.ts    Product Catalog read tools (businesses, catalogs, feeds, products, diagnostics)
+├── index.ts                 Express + MCP bootstrap, Bearer middleware
+├── instructions.ts          MCP server instructions (what a model can / cannot do here)
+├── config.ts                Env validation
+├── meta-client.ts           Graph API axios wrapper: pagination, multipart, rate-limit handling
+├── upload-page.ts           /upload page + /assets serving
+├── tools.ts                 Read tools (Ads + Pages)
+├── tools-write.ts           Ads write tools (campaigns/ad sets/ads/creatives, status, asset uploads)
+├── tools-copy.ts            duplicate_campaign / duplicate_adset / duplicate_ad
+├── tools-audiences.ts       Lookups: get_adset, get_ad, get_ad_creative, audiences, pixels, estimate
+├── tools-audience-write.ts  Create / update / delete Custom Audiences
+├── tools-assets.ts          list_assets
+├── tools-instagram.ts       Instagram Business tools (publish + comments + insights)
+├── tools-catalogs.ts        Product Catalog read tools (businesses, catalogs, feeds, products, diagnostics)
+└── lib/                     Pure, unit-tested logic: targeting merge, budget guards, creative builder,
+                             audience rules, copy orchestration, asset store, ChatGPT file hand-over
+
+test/                        node:test suites for everything in lib/ and the rate-limit handling
 
 docs/
 ├── ARCHITECTURE.md

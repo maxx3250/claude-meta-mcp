@@ -26,15 +26,69 @@ export function describeMetaError(meta: MetaErrorPayload): string {
   return text;
 }
 
+/** Parsed from Meta's `x-business-use-case-usage` response header. */
+export interface MetaUsage {
+  /** Minutes until Meta lets this ad account call again (0 = not blocked). */
+  regainMinutes: number;
+  /** e.g. "development_access" (tight budget) or "standard_access". */
+  tier?: string;
+  /** Highest of call_count / total_cputime / total_time, in percent of the budget. */
+  usedPct?: number;
+}
+
+export function parseUsageHeader(raw: unknown): MetaUsage | undefined {
+  if (typeof raw !== "string" || raw.trim() === "") return undefined;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    let usage: MetaUsage | undefined;
+    for (const entries of Object.values(parsed)) {
+      if (!Array.isArray(entries)) continue;
+      for (const entry of entries as Record<string, unknown>[]) {
+        const regain = Number(entry.estimated_time_to_regain_access ?? 0) || 0;
+        const used = Math.max(
+          Number(entry.call_count ?? 0) || 0,
+          Number(entry.total_cputime ?? 0) || 0,
+          Number(entry.total_time ?? 0) || 0
+        );
+        if (!usage || regain > usage.regainMinutes || used > (usage.usedPct ?? 0)) {
+          usage = {
+            regainMinutes: Math.max(regain, usage?.regainMinutes ?? 0),
+            usedPct: Math.max(used, usage?.usedPct ?? 0),
+            tier: typeof entry.ads_api_access_tier === "string" ? entry.ads_api_access_tier : usage?.tier,
+          };
+        }
+      }
+    }
+    return usage;
+  } catch {
+    return undefined;
+  }
+}
+
 export class MetaApiError extends Error {
   readonly httpStatus: number;
   readonly meta: MetaErrorPayload;
-  constructor(httpStatus: number, meta: MetaErrorPayload) {
-    super(describeMetaError(meta));
+  readonly usage?: MetaUsage;
+  constructor(httpStatus: number, meta: MetaErrorPayload, usage?: MetaUsage) {
+    super(describeMetaError(meta) + describeUsage(meta, usage));
     this.name = "MetaApiError";
     this.httpStatus = httpStatus;
     this.meta = meta;
+    this.usage = usage;
   }
+}
+
+const RATE_LIMIT_CODES = [4, 17, 32, 613];
+
+function describeUsage(meta: MetaErrorPayload, usage: MetaUsage | undefined): string {
+  if (!RATE_LIMIT_CODES.includes(meta.code ?? -1)) return "";
+  const parts: string[] = [];
+  if (usage?.regainMinutes) parts.push(`Meta estimates ${usage.regainMinutes} min until this ad account may call again`);
+  if (usage?.tier === "development_access") {
+    parts.push("the app is on Meta's development access tier, which allows roughly 20 writes per 5 minutes per ad account");
+  }
+  parts.push("nothing is broken — wait and repeat the call");
+  return ` [rate limit: ${parts.join("; ")}]`;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -47,11 +101,22 @@ function sleep(ms: number): Promise<void> {
  * All are transient — waiting out the window and retrying is the documented fix.
  */
 export function isRateLimit(err: MetaApiError): boolean {
-  return [4, 17, 32, 613].includes(err.meta.code ?? -1);
+  return RATE_LIMIT_CODES.includes(err.meta.code ?? -1);
 }
 
 const RATE_LIMIT_RETRY_MS = 31_000;
-const RATE_LIMIT_MAX_ATTEMPTS = 3;
+
+/**
+ * 613 is the per-object edit limit (1 edit / 30 s): waiting 31 s reliably
+ * clears it, so try three times. The account-level limits (4 / 17 / 32) clear
+ * on a minutes scale — one short retry, and none at all when Meta already
+ * told us the wait is a minute or more (a tool call must not hang that long).
+ */
+export function maxAttempts(err: MetaApiError): number {
+  if (err.meta.code === 613) return 3;
+  if ((err.usage?.regainMinutes ?? 0) >= 1) return 1;
+  return 2;
+}
 
 async function withRateLimitRetry<T>(path: string, fn: () => Promise<T>, wrap: (e: unknown) => Error): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
@@ -59,7 +124,7 @@ async function withRateLimitRetry<T>(path: string, fn: () => Promise<T>, wrap: (
       return await fn();
     } catch (err) {
       const wrapped = wrap(err);
-      if (attempt < RATE_LIMIT_MAX_ATTEMPTS && wrapped instanceof MetaApiError && isRateLimit(wrapped)) {
+      if (wrapped instanceof MetaApiError && isRateLimit(wrapped) && attempt < maxAttempts(wrapped)) {
         console.error(
           JSON.stringify({
             ts: new Date().toISOString(),
@@ -86,7 +151,7 @@ export class MetaClient {
     this.http = axios.create({
       baseURL: `https://graph.facebook.com/${apiVersion}`,
       timeout: 30_000,
-      headers: { "User-Agent": "claude-meta-mcp/0.6.0" },
+      headers: { "User-Agent": "claude-meta-mcp/0.7.0" },
     });
   }
 
@@ -302,7 +367,8 @@ export class MetaClient {
   private wrap(err: unknown): Error {
     if (err instanceof AxiosError && err.response?.data?.error) {
       const meta = err.response.data.error as MetaErrorPayload;
-      return new MetaApiError(err.response.status, meta);
+      const usage = parseUsageHeader(err.response.headers?.["x-business-use-case-usage"]);
+      return new MetaApiError(err.response.status, meta, usage);
     }
     if (err instanceof AxiosError) {
       return new Error(`Network error calling Meta Graph API: ${err.message}`);

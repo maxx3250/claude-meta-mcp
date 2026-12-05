@@ -6,8 +6,11 @@
  *   - GET  /health        liveness probe
  *   - POST /mcp           MCP Streamable HTTP transport (Bearer-auth gated)
  *
- * v0.1 single-tenant: one shared Meta access token, one shared Bearer auth
- * token. Multi-tenant + OAuth 2.1 + DCR is planned for v0.2.
+ *   - GET  /upload, /assets/*   optional upload page + asset store (UPLOAD_DIR)
+ *
+ * Single-tenant: one Meta access token, one shared Bearer auth token per
+ * instance. OAuth 2.1 + DCR for claude.ai / ChatGPT is handled by a shim in
+ * front (see docs/DEPLOYMENT.md).
  */
 
 import express, { NextFunction, Request, Response } from "express";
@@ -23,10 +26,13 @@ import { registerInstagramTools } from "./tools-instagram.js";
 import { registerCatalogTools } from "./tools-catalogs.js";
 import { registerAudienceTools } from "./tools-audiences.js";
 import { registerAssetTools } from "./tools-assets.js";
+import { registerCopyTools } from "./tools-copy.js";
+import { registerAudienceWriteTools } from "./tools-audience-write.js";
+import { SERVER_INSTRUCTIONS } from "./instructions.js";
 import { AssetStore } from "./lib/assets.js";
 import { registerUploadRoutes } from "./upload-page.js";
 
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 
 function log(
   level: "debug" | "info" | "warn" | "error",
@@ -67,16 +73,21 @@ async function main(): Promise<void> {
   const assets = config.upload.dir ? new AssetStore(config.upload.dir, config.publicUrl) : undefined;
   if (assets) await assets.init();
 
-  const mcp = new McpServer({
-    name: "claude-meta-mcp",
-    version: VERSION,
-  });
+  const mcp = new McpServer(
+    {
+      name: "claude-meta-mcp",
+      version: VERSION,
+    },
+    { instructions: SERVER_INSTRUCTIONS }
+  );
   registerTools(mcp, meta);
   registerWriteTools(mcp, meta, assets);
   registerInstagramTools(mcp, meta, assets);
   registerCatalogTools(mcp, meta);
   registerAudienceTools(mcp, meta);
   registerAssetTools(mcp, assets);
+  registerCopyTools(mcp, meta);
+  registerAudienceWriteTools(mcp, meta);
 
   const app = express();
   app.disable("x-powered-by");
