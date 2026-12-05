@@ -29,6 +29,11 @@ A model can now run a campaign end to end: build carousels, duplicate what works
 - Rate limits: the `x-business-use-case-usage` header is parsed; rate-limit errors now say how long Meta wants the caller to wait and that nothing is broken. The per-object edit limit (613) is still retried; account-level limits get one short retry and none when Meta announces a wait of a minute or more.
 - `create_ad_creative`: `page_id` and `message` are optional in the schema (validated per kind); `call_to_action` accepts any Meta CTA type.
 
+### Learned from the live test (documented in tool descriptions)
+- Duplicating an ad makes Meta copy its creative too (new creative id, same content).
+- A creative cannot be deleted while any ad references it — deleted ads included. `delete_ad_creative` says so.
+- Meta's ad image hash is not the file's MD5; catalog `image_url`s can be stale (404) and then fail in `upload_ad_image` with a clear download error.
+
 ### Fixed
 - `create_ad_creative` sent the deprecated `instagram_actor_id`; it now sends `instagram_user_id`, the field current creatives carry.
 

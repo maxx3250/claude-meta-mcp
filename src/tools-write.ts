@@ -303,7 +303,10 @@ export function registerWriteTools(server: McpServer, meta: MetaClient, assets?:
     "delete_ad_creative",
     {
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-      description: "Delete an ad creative. DESTRUCTIVE — cannot be undone.",
+      description:
+        "Delete an ad creative. DESTRUCTIVE — cannot be undone. Meta refuses while any ad still references the " +
+        "creative, and that includes ads that were already deleted — such a creative simply stays in the library, " +
+        "unused; it spends nothing and needs no further action.",
       inputSchema: { creative_id: z.string().describe("Creative ID") },
     },
     async ({ creative_id }) => {
