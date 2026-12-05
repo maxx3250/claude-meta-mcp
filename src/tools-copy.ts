@@ -3,8 +3,8 @@
  *
  * Copies are always PAUSED and the source is never touched, so these are
  * plain (non-destructive) writes. Carousel, video, catalog and existing-post
- * creatives are carried over as they are: an ad copy references the same
- * creative as its source.
+ * creatives are carried over as they are: Meta copies the creative along
+ * with the ad (the copy gets its own creative id with identical content).
  */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -51,8 +51,8 @@ export function registerCopyTools(server: McpServer, meta: MetaClient): void {
     "duplicate_ad",
     {
       description:
-        "Duplicate one ad, optionally into another ad set (adset_id). The copy uses the same creative, so carousel, " +
-        `video and existing-post ads are copied as they are. ${PAUSED_NOTE} WRITE OPERATION.`,
+        "Duplicate one ad, optionally into another ad set (adset_id). Meta copies the creative along unchanged, so " +
+        `carousel, video and existing-post ads are copied as they are. ${PAUSED_NOTE} WRITE OPERATION.`,
       inputSchema: {
         ad_id: z.string().describe("Ad to copy"),
         adset_id: z.string().optional().describe("Target ad set (default: the ad's own ad set)"),

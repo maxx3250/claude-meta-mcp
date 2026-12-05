@@ -14,7 +14,7 @@ A model can now run a campaign end to end: build carousels, duplicate what works
 - `get_ad_creative` and `get_ad` read tools (carousel cards, video, existing-post reference, review feedback, preview link).
 
 ### Added — duplication
-- `duplicate_campaign`, `duplicate_adset`, `duplicate_ad` on Meta's `/copies` edges. Copies are always `PAUSED`; the source is not modified; an ad copy references the same creative, so carousels come along unchanged.
+- `duplicate_campaign`, `duplicate_adset`, `duplicate_ad` on Meta's `/copies` edges. Copies are always `PAUSED`; the source is not modified; Meta copies the creative along with each ad (new creative id, identical content), so carousels come along unchanged.
 - Up to 3 children are copied with Meta's native `deep_copy` in one call; larger structures are copied step by step (container, then each child). When Meta's rate limit interrupts, the tool stops and returns `complete: false` with `not_copied_*` lists and the next step, instead of failing.
 
 ### Added — audiences
