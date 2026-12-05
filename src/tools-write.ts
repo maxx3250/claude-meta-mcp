@@ -4,7 +4,8 @@
  * Covers:
  *   - Ad Image / Ad Video uploads (multipart + chunked)
  *   - Campaign / Ad Set / Ad CRUD (PAUSED-default for safety)
- *   - Ad Creative create + delete
+ *   - Ad Creative create + delete (single image, video, carousel, existing post —
+ *     payload built in src/lib/creative.ts)
  *
  * All creates are forced to status=PAUSED and no update tool can change a
  * status — activation only happens through the explicit set_*_status tools.

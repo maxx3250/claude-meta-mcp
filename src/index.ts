@@ -6,8 +6,11 @@
  *   - GET  /health        liveness probe
  *   - POST /mcp           MCP Streamable HTTP transport (Bearer-auth gated)
  *
- * v0.1 single-tenant: one shared Meta access token, one shared Bearer auth
- * token. Multi-tenant + OAuth 2.1 + DCR is planned for v0.2.
+ *   - GET  /upload, /assets/*   optional upload page + asset store (UPLOAD_DIR)
+ *
+ * Single-tenant: one Meta access token, one shared Bearer auth token per
+ * instance. OAuth 2.1 + DCR for claude.ai / ChatGPT is handled by a shim in
+ * front (see docs/DEPLOYMENT.md).
  */
 
 import express, { NextFunction, Request, Response } from "express";

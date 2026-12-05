@@ -329,13 +329,23 @@ For sequence diagrams and the planned v1.0 multi-tenant architecture, see [`docs
 
 ```
 src/
-├── index.ts             Express + MCP bootstrap, Bearer middleware
-├── config.ts            Env validation
-├── meta-client.ts       Graph API axios wrapper + pagination + multipart helpers
-├── tools.ts             Read tools (Ads + Pages)
-├── tools-write.ts       Ads write tools (campaigns/ad sets/ads/creatives + asset uploads)
-├── tools-instagram.ts   Instagram Business tools (publish + comments + insights)
-└── tools-catalogs.ts    Product Catalog read tools (businesses, catalogs, feeds, products, diagnostics)
+├── index.ts                 Express + MCP bootstrap, Bearer middleware
+├── instructions.ts          MCP server instructions (what a model can / cannot do here)
+├── config.ts                Env validation
+├── meta-client.ts           Graph API axios wrapper: pagination, multipart, rate-limit handling
+├── upload-page.ts           /upload page + /assets serving
+├── tools.ts                 Read tools (Ads + Pages)
+├── tools-write.ts           Ads write tools (campaigns/ad sets/ads/creatives, status, asset uploads)
+├── tools-copy.ts            duplicate_campaign / duplicate_adset / duplicate_ad
+├── tools-audiences.ts       Lookups: get_adset, get_ad, get_ad_creative, audiences, pixels, estimate
+├── tools-audience-write.ts  Create / update / delete Custom Audiences
+├── tools-assets.ts          list_assets
+├── tools-instagram.ts       Instagram Business tools (publish + comments + insights)
+├── tools-catalogs.ts        Product Catalog read tools (businesses, catalogs, feeds, products, diagnostics)
+└── lib/                     Pure, unit-tested logic: targeting merge, budget guards, creative builder,
+                             audience rules, copy orchestration, asset store, ChatGPT file hand-over
+
+test/                        node:test suites for everything in lib/ and the rate-limit handling
 
 docs/
 ├── ARCHITECTURE.md
