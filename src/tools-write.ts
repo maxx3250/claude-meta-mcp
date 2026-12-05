@@ -18,6 +18,7 @@ import { MetaClient } from "./meta-client.js";
 import { config } from "./config.js";
 import type { AssetStore } from "./lib/assets.js";
 import { chatgptFileSchema, FILE_PARAMS_META, resolveMedia } from "./lib/files.js";
+import { buildCreativeBody, carouselItemSchema, creativeKind, ctaSchema } from "./lib/creative.js";
 import { assertBudgetChangeAllowed, parseCents } from "./lib/guards.js";
 import {
   targetingSchema,
@@ -246,75 +247,54 @@ export function registerWriteTools(server: McpServer, meta: MetaClient, assets?:
     {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       description:
-        "Create a reusable ad creative (link-ad with image, image-only, or video creative). Required for create_ad. " +
-        "WRITE OPERATION. Use upload_ad_image / upload_ad_video first to obtain the image_hash / video_id.",
+        "Create a reusable ad creative; needed for create_ad. Four kinds, chosen by what you pass: " +
+        "(1) CAROUSEL — carousel_items with 2–10 cards (each: image_hash or picture URL, headline `name`, " +
+        "`description`, own `link`) plus a top-level link and message; " +
+        "(2) single image — image_hash + link; (3) video — video_id (+ image_hash or thumbnail_url as thumbnail); " +
+        "(4) existing post — object_story_id of a Page post, promoted as it is. " +
+        "Get image hashes from upload_ad_image (one call per image; list_assets has the URLs of uploaded files). " +
+        "A creative alone is not an ad and spends nothing. WRITE OPERATION.",
       inputSchema: {
         account_id: z.string().describe("Ad account ID"),
         name: z.string().describe("Internal name for this creative (not shown to users)"),
-        page_id: z.string().describe("Facebook Page ID that will own the ad"),
-        message: z.string().describe("Primary text shown above the ad creative"),
-        link: z.string().url().optional().describe("Destination URL when clicked"),
-        link_title: z.string().optional().describe("Headline shown below the image (link ads)"),
-        link_description: z.string().optional().describe("Description shown under the headline"),
-        image_hash: z.string().optional().describe("Image hash from upload_ad_image (use either image_hash or video_id)"),
-        video_id: z.string().optional().describe("Video ID from upload_ad_video"),
-        call_to_action: z
-          .enum([
-            "LEARN_MORE", "SHOP_NOW", "SIGN_UP", "BOOK_TRAVEL", "DOWNLOAD",
-            "GET_QUOTE", "SUBSCRIBE", "CONTACT_US", "APPLY_NOW", "GET_OFFER",
-            "ORDER_NOW", "MESSAGE_PAGE",
-          ])
-          .optional()
-          .describe("Call-to-action button label"),
+        page_id: z.string().optional().describe("Facebook Page ID that owns the ad (required unless object_story_id is used)"),
+        message: z.string().optional().describe("Primary text shown above the ad"),
+        link: z.string().url().optional().describe("Destination URL. Carousel: used for the end card and as default for every card"),
+        link_title: z.string().optional().describe("Headline below the image / video (single image and video creatives)"),
+        link_description: z.string().optional().describe("Description under the headline (single image and video creatives)"),
+        image_hash: z.string().optional().describe("Image hash from upload_ad_image — single-image creative, or thumbnail of a video creative"),
+        video_id: z.string().optional().describe("Video ID from upload_ad_video — video creative"),
+        thumbnail_url: z.string().url().optional().describe("Thumbnail image URL for a video creative (alternative to image_hash)"),
+        call_to_action: ctaSchema.optional(),
         instagram_user_id: z
           .string()
           .optional()
-          .describe("Optional Instagram Business Account ID for cross-platform delivery"),
+          .describe("Instagram account ID (list_instagram_accounts) so the ad also runs on Instagram under that profile"),
+        carousel_items: z
+          .array(carouselItemSchema)
+          .min(2)
+          .max(10)
+          .optional()
+          .describe("Carousel cards in display order (2–10). Passing this makes the creative a carousel."),
+        multi_share_optimized: z
+          .boolean()
+          .optional()
+          .describe("Carousel: let Meta reorder cards by performance (default false = keep your order)"),
+        multi_share_end_card: z
+          .boolean()
+          .optional()
+          .describe("Carousel: add Meta's end card with the Page profile picture (default false)"),
+        object_story_id: z
+          .string()
+          .optional()
+          .describe("Existing Page post to promote, in the form pageid_postid (list_page_posts). Excludes all media parameters."),
+        url_tags: z.string().optional().describe("URL parameters appended to every link, e.g. utm_source=facebook&utm_medium=paid"),
       },
     },
-    async ({
-      account_id, name, page_id, message, link, link_title, link_description,
-      image_hash, video_id, call_to_action, instagram_user_id,
-    }) => {
-      if (!image_hash && !video_id) {
-        throw new Error("Provide either image_hash (from upload_ad_image) or video_id (from upload_ad_video)");
-      }
-      const cta = call_to_action
-        ? { type: call_to_action, value: link ? { link } : undefined }
-        : undefined;
-
-      let object_story_spec: Record<string, unknown>;
-      if (video_id) {
-        object_story_spec = {
-          page_id,
-          video_data: {
-            video_id,
-            title: link_title,
-            message,
-            call_to_action: cta,
-            link_description,
-          },
-        };
-      } else {
-        object_story_spec = {
-          page_id,
-          link_data: {
-            image_hash,
-            link,
-            message,
-            name: link_title,
-            description: link_description,
-            call_to_action: cta,
-          },
-        };
-      }
-      if (instagram_user_id) object_story_spec.instagram_actor_id = instagram_user_id;
-
-      const data = await meta.post(`/${normalizeAdAccountId(account_id)}/adcreatives`, {
-        name,
-        object_story_spec: JSON.stringify(object_story_spec),
-      });
-      return asJson(data);
+    async ({ account_id, ...input }) => {
+      const body = buildCreativeBody(input);
+      const data = await meta.post<{ id: string }>(`/${normalizeAdAccountId(account_id)}/adcreatives`, body);
+      return asJson({ ...data, kind: creativeKind(input), cards: input.carousel_items?.length });
     }
   );
 
@@ -680,7 +660,8 @@ export function registerWriteTools(server: McpServer, meta: MetaClient, assets?:
     {
       description:
         "Create an ad inside an ad set. ALWAYS created PAUSED — activation is a separate, explicit step via " +
-        "set_ad_status. Requires a creative_id from create_ad_creative. WRITE OPERATION.",
+        "set_ad_status. Requires a creative_id from create_ad_creative (any kind: carousel, image, video, existing " +
+        "post) or of an existing creative (list_creatives). WRITE OPERATION.",
       inputSchema: {
         account_id: z.string(),
         adset_id: z.string(),
